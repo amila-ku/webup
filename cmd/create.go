@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/amila-ku/webup/aws"
@@ -16,11 +15,13 @@ var createCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Creates a new website in AWS",
 	Long:  `Creates a new website for the given dns name.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Println("Starting to set up bucket")
-		err := aws.NewWebResources(context.TODO(), webSiteName, route53HostedZoneID, region(), skipBucketCreation)
-		cobra.CheckErr(err)
-		fmt.Println("Done setting up bucket")
+	RunE: func(cmd *cobra.Command, args []string) error {
+		fmt.Fprintln(cmd.OutOrStdout(), "Starting to set up bucket")
+		if err := aws.NewWebResources(cmd.Context(), webSiteName, route53HostedZoneID, region(), skipBucketCreation); err != nil {
+			return err
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), "Done setting up bucket")
+		return nil
 	},
 }
 

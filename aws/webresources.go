@@ -16,8 +16,12 @@ func NewWebResources(c context.Context, webSiteName, route53HostedZoneID, region
 	if err != nil {
 		return err
 	}
-	region = cfg.Region
 
+	return setupWebResources(c, s3.NewFromConfig(cfg), r53.NewFromConfig(cfg), webSiteName, route53HostedZoneID, cfg.Region, skipBucketCreation)
+}
+
+// setupWebResources does the work of NewWebResources against the given clients.
+func setupWebResources(c context.Context, s3client S3BucketAPI, r53client R53API, webSiteName, route53HostedZoneID, region string, skipBucketCreation bool) error {
 	// fail before creating anything if the region can't be wired up in Route53
 	if _, err := websiteEndpoint(region); err != nil {
 		return err
@@ -26,7 +30,7 @@ func NewWebResources(c context.Context, webSiteName, route53HostedZoneID, region
 
 	// creates s3 bucket if skip bucket creation is not true
 	if !skipBucketCreation {
-		bucket, err := MakeBucket(c, s3.NewFromConfig(cfg), webSiteName, region)
+		bucket, err := MakeBucket(c, s3client, webSiteName, region)
 		if err != nil {
 			return fmt.Errorf("could not set up s3 bucket %s: %w", webSiteName, err)
 		}
@@ -35,7 +39,7 @@ func NewWebResources(c context.Context, webSiteName, route53HostedZoneID, region
 
 	// create route53 rules
 	// example hosted zone value "Z1TI4H711TUGO5"
-	dns, err := MakeRoutes(c, r53.NewFromConfig(cfg), webSiteName, route53HostedZoneID, region)
+	dns, err := MakeRoutes(c, r53client, webSiteName, route53HostedZoneID, region)
 	if err != nil {
 		return err
 	}

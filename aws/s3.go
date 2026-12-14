@@ -3,6 +3,8 @@ package aws
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -57,8 +59,7 @@ func NewS3Client(ctx context.Context, region string) (*s3.Client, error) {
 // input: website name, region the bucket is created in
 func MakeBucket(c context.Context, client S3BucketAPI, bucketname, region string) (string, error) {
 	if bucketname == "" {
-		log.Println("You must supply a bucket name.")
-		return "", errors.New("empty  bucket name")
+		return "", errors.New("empty bucket name")
 	}
 	input := &s3.CreateBucketInput{
 		Bucket: &bucketname,
@@ -72,9 +73,7 @@ func MakeBucket(c context.Context, client S3BucketAPI, bucketname, region string
 
 	_, err := createBucket(c, client, input)
 	if err != nil {
-		// log.Println("Could not create bucket " + bucketname)
-		// log.Fatal(err)
-		return "", err
+		return "", fmt.Errorf("creating bucket: %w", err)
 	}
 
 	webinput := &s3.PutBucketWebsiteInput{
@@ -91,121 +90,110 @@ func MakeBucket(c context.Context, client S3BucketAPI, bucketname, region string
 
 	_, err = putBucketConfg(c, bucketname, client, webinput)
 	if err != nil {
-		log.Println("bucket " + bucketname + " updated with website configuration")
-		log.Println(err)
-		return "", err
+		return "", fmt.Errorf("enabling website hosting: %w", err)
 	}
 
 	return bucketname, nil
 
 }
 
+// UploadFile uploads a single local file to the root of the bucket, keyed by its base name.
 func UploadFile(c context.Context, client S3BucketAPI, filename, bucketname string) error {
 	if bucketname == "" || filename == "" {
-		log.Println("You must supply a bucket name (-b BUCKET) and file name (-f FILE)")
-		return errors.New("websitename or filename not suplied")
+		return errors.New("website name and file name are required")
 	}
 
 	file, err := os.Open(filename)
-	log.Printf("Opened file: %s", filename)
-
 	if err != nil {
-		log.Println("Unable to open file " + filename)
-		return err
+		return fmt.Errorf("unable to open file %s: %w", filename, err)
 	}
-
 	defer file.Close()
 
-	filename = "index.html"
+	key := filepath.Base(filename)
 
 	// set ACL and other parameters according to
 	// https://pkg.go.dev/github.com/aws/aws-sdk-go-v2/service/s3#PutObjectInput
 	// more on Canned ACL : https://docs.aws.amazon.com/AmazonS3/latest/userguide/acl-overview.html#CannedACL
 	input := &s3.PutObjectInput{
 		Bucket: &bucketname,
-		Key:    &filename,
+		Key:    &key,
 		Body:   file,
 		ACL:    types.ObjectCannedACLPublicRead,
 	}
 
-	log.Printf("Trying to upload file: %s to s3", filename)
+	log.Printf("Trying to upload file: %s to s3", key)
 
 	st, err := putFile(c, client, input)
 	if err != nil {
-		log.Fatalln("Unable to upload file " + filename)
-		return err
+		return fmt.Errorf("unable to upload file %s: %w", filename, err)
 	}
-	log.Printf("Uploaded file: %s to s3, object ETag: %v\n", filename, st.ETag)
+	log.Printf("Uploaded file: %s to s3, object ETag: %v\n", key, aws.ToString(st.ETag))
 
 	return nil
 }
 
-// fileWalk is used for identifying files in a given path excluding directories
-type fileWalk chan string
-
-func (f fileWalk) Walk(path string, info os.FileInfo, err error) error {
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		f <- path
-	}
-	return nil
-}
-
-// UploadFolder implemnted using https://aws.github.io/aws-sdk-go-v2/docs/sdk-utilities/s3/
-func UploadFolder(c context.Context, client manager.UploadAPIClient, localPath, bucketname string) error {
-	if bucketname == "" || localPath == "" {
-		return errors.New("bucket name (-b BUCKET) and file name (-f FILE) is required")
-	}
-
-	walker := make(fileWalk)
-	go func() {
-		// Gather the files to upload by walking the path recursively
-		if err := filepath.Walk(localPath, walker.Walk); err != nil {
-			log.Fatalln("Walk failed:", err)
-		}
-		close(walker)
-	}()
-
-	// prefix, err := os.Getwd()
-	// if err != nil {
-	// 	log.Println("Failed getting current path", err)
-	// 	prefix = ""
-
-	// }
-	prefix := ""
-
-	// For each file found walking, upload it to Amazon S3
-	uploader := manager.NewUploader(client)
-	for path := range walker {
-		rel, err := filepath.Rel(localPath, path)
+// listFiles returns all regular files under root, recursively.
+func listFiles(root string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			log.Fatalln("Unable to get relative path:", path, err)
 			return err
 		}
-		file, err := os.Open(path)
-		if err != nil {
-			log.Println("Failed opening file", path, err)
-			continue
+		if !d.IsDir() {
+			files = append(files, path)
 		}
-		result, err := uploader.Upload(context.TODO(), &s3.PutObjectInput{
-			Bucket: &bucketname,
-			Key:    aws.String(filepath.Join(prefix, rel)),
-			Body:   file,
-			// more on Canned ACL : https://docs.aws.amazon.com/AmazonS3/latest/userguide/acl-overview.html#CannedACL
-			ACL: types.ObjectCannedACLPublicRead,
-		})
-		if err != nil {
-			log.Fatalln("Failed to upload", path, err)
-			continue
+		return nil
+	})
+	return files, err
+}
+
+// UploadFolder uploads every file under localPath to the bucket, keeping the
+// folder structure relative to localPath.
+// Implemented using https://aws.github.io/aws-sdk-go-v2/docs/sdk-utilities/s3/
+func UploadFolder(c context.Context, client manager.UploadAPIClient, localPath, bucketname string) error {
+	if bucketname == "" || localPath == "" {
+		return errors.New("website name and folder are required")
+	}
+
+	files, err := listFiles(localPath)
+	if err != nil {
+		return fmt.Errorf("reading folder %s: %w", localPath, err)
+	}
+
+	uploader := manager.NewUploader(client)
+	for _, path := range files {
+		if err := uploadOne(c, uploader, localPath, path, bucketname); err != nil {
+			return err
 		}
-		file.Close()
-		log.Println("Uploaded", path, result.Location)
 	}
 
 	return nil
+}
 
+func uploadOne(c context.Context, uploader *manager.Uploader, root, path, bucketname string) error {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return fmt.Errorf("unable to get relative path for %s: %w", path, err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("unable to open file %s: %w", path, err)
+	}
+	defer file.Close()
+
+	result, err := uploader.Upload(c, &s3.PutObjectInput{
+		Bucket: &bucketname,
+		// S3 keys always use forward slashes
+		Key:  aws.String(filepath.ToSlash(rel)),
+		Body: file,
+		// more on Canned ACL : https://docs.aws.amazon.com/AmazonS3/latest/userguide/acl-overview.html#CannedACL
+		ACL: types.ObjectCannedACLPublicRead,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to upload %s: %w", path, err)
+	}
+	log.Println("Uploaded", path, result.Location)
+	return nil
 }
 
 // createBucket creates an Amazon Simple Storage Service (Amazon S3) bucket.

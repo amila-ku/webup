@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"log"
 
 	"github.com/amila-ku/webup/bootstrap"
 	fs "github.com/amila-ku/webup/filesystem"
@@ -19,18 +18,12 @@ and usage of using your command. For example:
 Cobra is a CLI library for Go that empowers applications.
 This application is a tool to generate the needed files
 to quickly create a Cobra application.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Println("initialize a directory with basic web page")
-		err := fs.CreateDirectory("webcontent")
-		if err != nil {
-			log.Fatal(err)
+	RunE: func(cmd *cobra.Command, args []string) error {
+		fmt.Fprintln(cmd.OutOrStdout(), "initialize a directory with basic web page")
+		if err := fs.CreateDirectory("webcontent"); err != nil {
+			return err
 		}
-
-		err = bootstrap.SetUpBasicWebSite("testweb")
-		if err != nil {
-			log.Fatal(err)
-		}
-
+		return bootstrap.SetUpBasicWebSite("testweb")
 	},
 }
 

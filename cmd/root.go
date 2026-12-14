@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -20,6 +21,9 @@ var rootCmd = &cobra.Command{
 	Long: `Webup is a CLI to perform full configuration of static website hosting. 
 Which includes setting up DNS entries, uploading 
 static files and creating other resources required.`,
+	// errors are reported once by Execute; don't dump usage for runtime failures
+	SilenceUsage:  true,
+	SilenceErrors: true,
 	// Uncomment the following line if your bare application
 	// has an action associated with it:
 	// Run: func(cmd *cobra.Command, args []string) { },
@@ -28,7 +32,7 @@ static files and creating other resources required.`,
 // Execute adds all child commands to the root command and sets flags appropriately.
 // This is called by main.main(). It only needs to happen once to the rootCmd.
 func Execute() {
-	cobra.CheckErr(rootCmd.Execute())
+	cobra.CheckErr(rootCmd.ExecuteContext(context.Background()))
 }
 
 func init() {
