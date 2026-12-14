@@ -2,49 +2,46 @@ package aws
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"log"
+
+	r53 "github.com/aws/aws-sdk-go-v2/service/route53"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-// MakeWebResources is used to create an s3 bucket with website config and add required dns entries in Route53
-// input: website name, route 53 hosted zone id
-func NewWebResources(c context.Context, webSiteName string, route53HostedZoneID string, skipBucketCreation bool) error {
+// NewWebResources creates an s3 bucket with website config and adds the required dns entries in Route53.
+// input: website name, route 53 hosted zone id, aws region (empty: from aws config, then DefaultRegion)
+func NewWebResources(c context.Context, webSiteName, route53HostedZoneID, region string, skipBucketCreation bool) error {
+	cfg, err := LoadConfig(c, region)
+	if err != nil {
+		return err
+	}
+
+	return setupWebResources(c, s3.NewFromConfig(cfg), r53.NewFromConfig(cfg), webSiteName, route53HostedZoneID, cfg.Region, skipBucketCreation)
+}
+
+// setupWebResources does the work of NewWebResources against the given clients.
+func setupWebResources(c context.Context, s3client S3BucketAPI, r53client R53API, webSiteName, route53HostedZoneID, region string, skipBucketCreation bool) error {
+	// fail before creating anything if the region can't be wired up in Route53
+	if _, err := websiteEndpoint(region); err != nil {
+		return err
+	}
+	log.Printf("Using region %s", region)
 
 	// creates s3 bucket if skip bucket creation is not true
 	if !skipBucketCreation {
-		// creates a s3 client
-		s3client, err := NewS3Client()
+		bucket, err := MakeBucket(c, s3client, webSiteName, region)
 		if err != nil {
-			log.Println("Could not create s3 client")
-			log.Fatal(err)
-			return errors.New("Could not connect to aws s3")
-		}
-
-		// creates s3 bucket and setup bucket for webhosting
-		bucket, err := MakeBucket(c, s3client, webSiteName)
-		if err != nil {
-			log.Println("Error setting up s3 bucket")
-			log.Fatal(err)
-			return errors.New("Could not create s3 bucket")
+			return fmt.Errorf("could not set up s3 bucket %s: %w", webSiteName, err)
 		}
 		log.Printf("Bucket %s created \n", bucket)
 	}
 
-	// creates a R53 client
-	r53client, err := NewR53Client()
-	if err != nil {
-		log.Println("Could not create R53 client")
-		log.Fatal(err)
-		return errors.New("Could not connect to aws R53")
-	}
-
 	// create route53 rules
 	// example hosted zone value "Z1TI4H711TUGO5"
-	dns, err := MakeRoutes(c, r53client, webSiteName, route53HostedZoneID)
+	dns, err := MakeRoutes(c, r53client, webSiteName, route53HostedZoneID, region)
 	if err != nil {
-		log.Println("Error setting up R53 entries for " + webSiteName)
-		log.Fatal(err)
-		return errors.New("Could not create s3 bucket")
+		return err
 	}
 	log.Printf("DNS %s created ", dns)
 
@@ -52,40 +49,30 @@ func NewWebResources(c context.Context, webSiteName string, route53HostedZoneID 
 }
 
 // UploadContent is used to upload a file to a s3 bucket with website config.
-// input: website name
-func UploadContent(c context.Context, webSiteName string) error {
-
-	// creates a s3 client
-	s3client, err := NewS3Client()
+// input: website name, aws region
+func UploadContent(c context.Context, webSiteName, region string) error {
+	s3client, err := NewS3Client(c, region)
 	if err != nil {
-		log.Println("Could not create s3 client")
-		log.Fatal(err)
-		return errors.New("Could not connect to aws s3")
+		return err
 	}
 
-	err = UploadFile(c, s3client, "webcontent/index.html", webSiteName)
-	if err != nil {
-		log.Fatal(err)
-		return errors.New("Could not upload to aws s3")
+	if err := UploadFile(c, s3client, "webcontent/index.html", webSiteName); err != nil {
+		return fmt.Errorf("could not upload to aws s3: %w", err)
 	}
 
 	return nil
 }
 
 // UploadContentFolder is used to upload multiple files to a s3 bucket with website config.
-// input: website name
-func UploadContentFolder(c context.Context, uploadPath, webSiteName string) error {
-
-	// creates a s3 client
-	s3client, err := NewS3Client()
+// input: local folder, website name, aws region
+func UploadContentFolder(c context.Context, uploadPath, webSiteName, region string) error {
+	s3client, err := NewS3Client(c, region)
 	if err != nil {
-		return errors.New("could not create  aws s3 client")
+		return err
 	}
 
-	err = UploadFolder(c, s3client, uploadPath, webSiteName)
-	if err != nil {
-		log.Fatal(err)
-		return errors.New("Could not upload folder content to aws s3")
+	if err := UploadFolder(c, s3client, uploadPath, webSiteName); err != nil {
+		return fmt.Errorf("could not upload folder content to aws s3: %w", err)
 	}
 
 	return nil

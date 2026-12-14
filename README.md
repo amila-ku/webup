@@ -20,6 +20,17 @@ Starting to set up bucket
 Done setting up bucket
 ```
 
+### Choosing the AWS region
+
+The region is taken from, in order: the `--region` flag, `region:` in `~/.webup.yaml`,
+your AWS config/environment (`AWS_REGION`, profile), and finally `eu-central-1`.
+The bucket, its website endpoint and the Route53 alias all use the same region.
+
+```
+webup create --region eu-west-1 -n www.testwebsite.devops.lk -z Z1TI4H711TUXXX
+webup upload --region eu-west-1 -w www.testwebsite.devops.lk
+```
+
 ### How to upload content
 
 ```

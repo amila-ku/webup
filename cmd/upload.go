@@ -1,9 +1,6 @@
 package cmd
 
 import (
-	"context"
-	"fmt"
-
 	"github.com/amila-ku/webup/aws"
 	"github.com/spf13/cobra"
 )
@@ -20,20 +17,11 @@ and usage of using your command. For example:
 Cobra is a CLI library for Go that empowers applications.
 This application is a tool to generate the needed files
 to quickly create a Cobra application.`,
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		if isFolderUploadEnabled {
-			err := aws.UploadContentFolder(context.TODO(), "webcontent/", webSiteName)
-			if err != nil {
-				fmt.Println("failed uploading content folder")
-			}
-
-		} else {
-			err := aws.UploadContent(context.TODO(), webSiteName)
-			if err != nil {
-				fmt.Println("failed uploading content")
-			}
+			return aws.UploadContentFolder(cmd.Context(), "webcontent/", webSiteName, region())
 		}
-
+		return aws.UploadContent(cmd.Context(), webSiteName, region())
 	},
 }
 

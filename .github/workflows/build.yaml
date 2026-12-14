@@ -1,8 +1,8 @@
 name: Build and Test
-on: 
+on:
   push:
     branches:
-      - master
+      - main
   pull_request:
 
 jobs:
@@ -10,58 +10,62 @@ jobs:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - name: Set up Go
-        uses: actions/setup-go@v1
-        with:
-          go-version: 1.20
-
       - name: Check out code
-        uses: actions/checkout@v1
+        uses: actions/checkout@v7
 
-      - name: fmt
-        run: gofmt -s .
-
-      - name: Lint
-        uses: dominikh/staticcheck-action@v1.2.0
+      - name: Set up Go
+        uses: actions/setup-go@v7
         with:
-          version: latest
-          install-go: false
+          go-version: stable
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -s -l .)
+          if [ -n "$unformatted" ]; then
+            echo "gofmt -s needs to be run on:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@latest ./...
 
   test:
     name: Test
     runs-on: ubuntu-latest
     steps:
-      - name: Set up Go
-        uses: actions/setup-go@v1
-        with:
-          go-version: 1.20
-
       - name: Check out code
-        uses: actions/checkout@v1
+        uses: actions/checkout@v7
 
-      - name: Run Unit tests.
-        run: go test -race -coverprofile=coverage.txt -covermode=atomic
-      
-      - name: Upload Coverage report to CodeCov
-        uses: codecov/codecov-action@v3
+      - name: Set up Go
+        uses: actions/setup-go@v7
         with:
-          token: ${{secrets.CODECOV_TOKEN}}
-          files: ./coverage1.xml,./coverage2.xml
+          go-version: stable
+
+      - name: Run unit tests
+        run: go test -race -coverprofile=coverage.txt -covermode=atomic ./...
+
+      - name: Upload coverage report to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.txt
           verbose: true
-          
+
   build:
     name: Build
     runs-on: ubuntu-latest
     steps:
+      - name: Check out code
+        uses: actions/checkout@v7
 
-    - name: Set up Go 
-      uses: actions/setup-go@v1
-      with:
-        go-version: 1.20
-      id: go
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
 
-    - name: Check out code into the Go module directory
-      uses: actions/checkout@v1
-
-    - name: Build
-      run: go build -v .
+      - name: Build
+        run: go build -v ./...

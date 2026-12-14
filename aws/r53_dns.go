@@ -2,18 +2,12 @@ package aws
 
 import (
 	"context"
-	"errors"
-	"log"
+	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	r53 "github.com/aws/aws-sdk-go-v2/service/route53"
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 )
-
-// S3WebSiteEndPointEuCentral1 is the s3 endpoint for eu-central-1
-// s3-website.eu-central-1.amazonaws.com
-const S3WebSiteEndPointEuCentral1 = ".s3-website.eu-central-1.amazonaws.com"
 
 // R53API defines the interface for the CreateHostedZone function.
 // We use this interface to test the function using a mocked service.
@@ -35,17 +29,12 @@ type R53API interface {
 // }
 
 // NewR53Client initializes a new aws R53 client.
-func NewR53Client() (*r53.Client, error) {
-	ctx := context.TODO()
-	// Load the Shared AWS Configuration (~/.aws/config)
-	cfg, err := config.LoadDefaultConfig(ctx)
+func NewR53Client(ctx context.Context, region string) (*r53.Client, error) {
+	cfg, err := LoadConfig(ctx, region)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
-	// Create an Amazon S3 service client
-	client := r53.NewFromConfig(cfg)
-
-	return client, err
+	return r53.NewFromConfig(cfg), nil
 }
 
 // MakeRoutes is used to create an R53 route for  s3 bucket with website config
@@ -54,10 +43,15 @@ func NewR53Client() (*r53.Client, error) {
 //	s3 website endpoint (https://docs.aws.amazon.com/general/latest/gr/s3.html#s3_website_region_endpoints)
 //	dns name of the website
 //	dns zone id
+//	region of the s3 bucket
 //
 // example endpoint http://www.testwebsite.devops.lk.s3-website.eu-central-1.amazonaws.com
-func MakeRoutes(c context.Context, client R53API, dnsname, zoneid string) (string, error) {
-	s3websiteendpoint := dnsname + S3WebSiteEndPointEuCentral1
+func MakeRoutes(c context.Context, client R53API, dnsname, zoneid, region string) (string, error) {
+	ep, err := websiteEndpoint(region)
+	if err != nil {
+		return "", err
+	}
+	s3websiteendpoint := dnsname + "." + ep.Host
 	input := &r53.ChangeResourceRecordSetsInput{
 		ChangeBatch: &r53types.ChangeBatch{
 			Changes: []r53types.Change{
@@ -67,7 +61,7 @@ func MakeRoutes(c context.Context, client R53API, dnsname, zoneid string) (strin
 						Name: aws.String(dnsname),
 						AliasTarget: &r53types.AliasTarget{
 							DNSName:      &s3websiteendpoint,
-							HostedZoneId: hostedZoneIDByS3EndpointRegion("eu-central-1"),
+							HostedZoneId: aws.String(ep.ZoneID),
 						},
 						Type: r53types.RRTypeA,
 					},
@@ -78,19 +72,12 @@ func MakeRoutes(c context.Context, client R53API, dnsname, zoneid string) (strin
 		HostedZoneId: aws.String(zoneid),
 	}
 
-	_, err := createRoute(c, client, input, zoneid)
+	_, err = createRoute(c, client, input, zoneid)
 	if err != nil {
-		log.Println("Could not create record ")
-		log.Fatal(err)
-		return "", errors.New("Could not create R53 record")
+		return "", fmt.Errorf("could not create R53 record for %s: %w", dnsname, err)
 	}
 
 	return dnsname, nil
-}
-
-func hostedZoneIDByS3EndpointRegion(region string) *string {
-	zoneid := string(zonemap[region])
-	return &zoneid
 }
 
 func createRoute(c context.Context, api R53API, input *r53.ChangeResourceRecordSetsInput, hostedzone string) (*r53.ChangeResourceRecordSetsOutput, error) {
