@@ -18,10 +18,8 @@ var createCmd = &cobra.Command{
 	Long:  `Creates a new website for the given dns name.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		fmt.Println("Starting to set up bucket")
-		err := aws.NewWebResources(context.TODO(), webSiteName, route53HostedZoneID, skipBucketCreation)
-		if err != nil {
-			fmt.Println("failed")
-		}
+		err := aws.NewWebResources(context.TODO(), webSiteName, route53HostedZoneID, region(), skipBucketCreation)
+		cobra.CheckErr(err)
 		fmt.Println("Done setting up bucket")
 	},
 }

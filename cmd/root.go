@@ -2,8 +2,10 @@ package cmd
 
 import (
 	"fmt"
-	"github.com/spf13/cobra"
 	"os"
+
+	"github.com/amila-ku/webup/aws"
+	"github.com/spf13/cobra"
 
 	homedir "github.com/mitchellh/go-homedir"
 	"github.com/spf13/viper"
@@ -37,10 +39,18 @@ func init() {
 	// will be global for your application.
 
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is $HOME/.webup.yaml)")
+	rootCmd.PersistentFlags().String("region", "", "AWS region for the website bucket (default: region from AWS config/env, else "+aws.DefaultRegion+")")
+	cobra.CheckErr(viper.BindPFlag("region", rootCmd.PersistentFlags().Lookup("region")))
 
 	// Cobra also supports local flags, which will only run
 	// when this action is called directly.
 	rootCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
+}
+
+// region returns the region from --region or the "region" key of the config file.
+// Empty means: let the AWS SDK decide.
+func region() string {
+	return viper.GetString("region")
 }
 
 // initConfig reads in config file and ENV variables if set.

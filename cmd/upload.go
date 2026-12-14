@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/amila-ku/webup/aws"
 	"github.com/spf13/cobra"
@@ -22,16 +21,12 @@ This application is a tool to generate the needed files
 to quickly create a Cobra application.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if isFolderUploadEnabled {
-			err := aws.UploadContentFolder(context.TODO(), "webcontent/", webSiteName)
-			if err != nil {
-				fmt.Println("failed uploading content folder")
-			}
+			err := aws.UploadContentFolder(context.TODO(), "webcontent/", webSiteName, region())
+			cobra.CheckErr(err)
 
 		} else {
-			err := aws.UploadContent(context.TODO(), webSiteName)
-			if err != nil {
-				fmt.Println("failed uploading content")
-			}
+			err := aws.UploadContent(context.TODO(), webSiteName, region())
+			cobra.CheckErr(err)
 		}
 
 	},

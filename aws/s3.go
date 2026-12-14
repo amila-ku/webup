@@ -3,14 +3,14 @@ package aws
 import (
 	"context"
 	"errors"
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"log"
 	"os"
 	"path/filepath"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
 // S3BucketAPI defines the interface for the S3 functionaliteis with Create Bucket, PutBucketWebiste, PutObject functions.
@@ -43,32 +43,31 @@ type S3BucketAPI interface {
 // 		optFns ...func(*s3.Options)) (*s3.PutBucketWebsiteOutput, error)
 // }
 
-// NewS3Client initializes a new aws s3 client.
-func NewS3Client() (*s3.Client, error) {
-	ctx := context.TODO()
-	// Load the Shared AWS Configuration (~/.aws/config)
-	cfg, err := config.LoadDefaultConfig(ctx)
+// NewS3Client initializes a new aws s3 client for the given region
+// (empty region: use the AWS shared config / environment, then DefaultRegion).
+func NewS3Client(ctx context.Context, region string) (*s3.Client, error) {
+	cfg, err := LoadConfig(ctx, region)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
-	// Create an Amazon S3 service client
-	client := s3.NewFromConfig(cfg)
-
-	return client, err
+	return s3.NewFromConfig(cfg), nil
 }
 
 // MakeBucket is used to create an s3 bucket with website config
-// input: website name
-func MakeBucket(c context.Context, client S3BucketAPI, bucketname string) (string, error) {
+// input: website name, region the bucket is created in
+func MakeBucket(c context.Context, client S3BucketAPI, bucketname, region string) (string, error) {
 	if bucketname == "" {
 		log.Println("You must supply a bucket name.")
 		return "", errors.New("empty  bucket name")
 	}
 	input := &s3.CreateBucketInput{
 		Bucket: &bucketname,
-		CreateBucketConfiguration: &types.CreateBucketConfiguration{
-			LocationConstraint: types.BucketLocationConstraintEuCentral1,
-		},
+	}
+	// us-east-1 is the default location and must not be passed as a constraint.
+	if region != "us-east-1" {
+		input.CreateBucketConfiguration = &types.CreateBucketConfiguration{
+			LocationConstraint: types.BucketLocationConstraint(region),
+		}
 	}
 
 	_, err := createBucket(c, client, input)
@@ -155,7 +154,7 @@ func (f fileWalk) Walk(path string, info os.FileInfo, err error) error {
 }
 
 // UploadFolder implemnted using https://aws.github.io/aws-sdk-go-v2/docs/sdk-utilities/s3/
-func UploadFolder(c context.Context, client S3BucketAPI, localPath, bucketname string) error {
+func UploadFolder(c context.Context, client manager.UploadAPIClient, localPath, bucketname string) error {
 	if bucketname == "" || localPath == "" {
 		return errors.New("bucket name (-b BUCKET) and file name (-f FILE) is required")
 	}
@@ -169,11 +168,6 @@ func UploadFolder(c context.Context, client S3BucketAPI, localPath, bucketname s
 		close(walker)
 	}()
 
-	cfg, err := config.LoadDefaultConfig(context.TODO())
-	if err != nil {
-		log.Fatalln("error:", err)
-	}
-
 	// prefix, err := os.Getwd()
 	// if err != nil {
 	// 	log.Println("Failed getting current path", err)
@@ -183,7 +177,7 @@ func UploadFolder(c context.Context, client S3BucketAPI, localPath, bucketname s
 	prefix := ""
 
 	// For each file found walking, upload it to Amazon S3
-	uploader := manager.NewUploader(s3.NewFromConfig(cfg))
+	uploader := manager.NewUploader(client)
 	for path := range walker {
 		rel, err := filepath.Rel(localPath, path)
 		if err != nil {
